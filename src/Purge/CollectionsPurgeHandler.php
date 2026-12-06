@@ -7,15 +7,13 @@ namespace Thallo\Collections\Purge;
 use Glueful\Bootstrap\ApplicationContext;
 use Glueful\Database\Connection;
 use Thallo\Collections\Schema\CollectionPhysicalName;
-use Thallo\Tenancy\ApiKeyBinding\TenantApiKeyBindingRepository;
 use Thallo\Tenancy\Purge\PurgeHandler;
 
 final class CollectionsPurgeHandler implements PurgeHandler
 {
-    public function __construct(
-        private readonly Connection $connection,
-        private readonly TenantApiKeyBindingRepository $bindings,
-    ) {
+    /** The workspace's API keys are revoked by tenancy's own purge handler (thallo.api_keys). */
+    public function __construct(private readonly Connection $connection)
+    {
     }
 
     public function id(): string
@@ -41,7 +39,6 @@ final class CollectionsPurgeHandler implements PurgeHandler
                 'definition_uuid' => (string) $row['uuid'],
                 'table_name' => (string) $row['table_name'],
             ], $rows)),
-            'api_key_uuids' => $this->bindings->bindingsForTenant($tenantUuid),
         ];
     }
 
@@ -68,9 +65,6 @@ final class CollectionsPurgeHandler implements PurgeHandler
         $this->connection->table('collection_definitions')
             ->where('tenant_uuid', $tenantUuid)
             ->forceDelete();
-        foreach ($this->bindings->bindingsForTenant($tenantUuid) as $apiKeyUuid) {
-            $this->bindings->unbind($apiKeyUuid);
-        }
     }
 
     public function verify(ApplicationContext $context, string $tenantUuid, array $artifacts): bool
@@ -80,7 +74,7 @@ final class CollectionsPurgeHandler implements PurgeHandler
                 return false;
             }
         }
-        foreach (['collection_schema_changes', 'collection_definitions', 'thallo_tenant_api_key_bindings'] as $table) {
+        foreach (['collection_schema_changes', 'collection_definitions'] as $table) {
             $statement = $this->connection->getPDO()->prepare(
                 "SELECT 1 FROM {$table} WHERE tenant_uuid = ? LIMIT 1",
             );
